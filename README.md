@@ -70,6 +70,9 @@ TUNE_ONLY=1 ./quick-deploy.sh
 > 如果输出是 `BBR 没有启用`，多半是容器 VPS 的 `/proc/sys` 只读，
 > 去商家面板找「BBR / 加速」开关，或让客服在宿主机开启即可。
 
+> **部署后板子连不上？** 直接看 [TROUBLESHOOT.md](TROUBLESHOOT.md)（按现象一条条对照，
+> 含 NAT 容器机端口映射、单向丢包抓包判读）。下面第 9 节也有容器机专属说明。
+
 ### 部署后自检（推荐）
 
 ```bash
@@ -433,6 +436,32 @@ ss -tin | grep -o 'bbr\|cubic' | sort | uniq -c
 | 没有 `ss` | 没装 iproute2 | `apk add iproute2 iproute2-ss`（Debian：`apt-get install -y iproute2`），脚本也会自动装 |
 | `modprobe: not found` | 容器没有模块工具 | 不影响，看 `tcp_congestion_control` 是不是 bbr 即可 |
 
+### 阶段 10：NAT 容器机（监听端口 ≠ 外部端口）
+
+先判断是不是这类机器：
+
+```bash
+ip -4 addr show scope global   # 只有 10.x / 172.16-31.x / 192.168.x → 内网地址
+curl -s ifconfig.me            # 公网 IP 和上面不一样 → NAT，公网是运营商/宿主机共享的
+```
+
+这类机器（如 shlii.io 的 LXC）**必须**在商家面板做端口映射：
+
+```text
+外部端口（面板分配）  →  内网 10.x.x.x:监听端口（config.json 的 local_port）
+```
+
+三个最常见的坑：
+
+| 现象 | 原因 | 解决 |
+|---|---|---|
+| `ss` 有监听，外面连不上 | 面板映射没配 / 指向旧端口 | 面板加 `外部端口 → 内网IP:local_port` |
+| 映射每次重启就变 | 用了「自动分配」 | 改成手动固定一个外部端口 |
+| 板子 210ms 立即 RST | 补丁 `port` 填成了内网监听端口 | 改成**外部端口**（本机日志里 `outer connect node=... <IP>:<PORT>` 那个） |
+| 能到服务端但 TLS 握不上 | 见 TROUBLESHOOT.md 第 4 节单向丢包 | 抓包定性，必要时换 KVM |
+
+> 一句话：**`local_port` 是容器内监听端口，补丁里的 `port` 是外面能连的端口，NAT 机器上这两个数通常不一样。**
+
 ### 常用命令合集
 
 ```bash
@@ -471,9 +500,10 @@ ping -n 20 你的VPS_IP
 ```
 tools/trojan/
 ├── quick-deploy.sh       ⭐ 一键部署脚本（主入口）
-├── README.md              本文件
-├── test-server.js         Node.js 服务端验证工具
+├── README.md              本文件（含按阶段排错）
+├── TROUBLESHOOT.md        ⭐ 板子连不上时的排查手册（症状 → 抓包 → 结论）
 ├── MANUAL-DEPLOY.md       详细手动部署手册
+├── test-server.js         Node.js 服务端验证工具
 ├── trojan-converter.html  节点订阅转换器（离线 HTML）
 └── trojan-config.json     ESP32 补丁示例
 ```

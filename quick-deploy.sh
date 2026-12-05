@@ -286,6 +286,32 @@ echo "  nohup/setsid/pkill: $HAS_NOHUP/$HAS_SETSID/$HAS_PKILL"
 echo "  unzip/python3: $HAS_UNZIP/$HAS_PYTHON3"
 echo "  架构:        $TG_ARCH"
 
+# ---------- NAT / 容器机检测 ----------
+# 实测教训：NAT 容器机（内网 10.x + 公网共享 IP）上，监听端口 ≠ 外部可连端口，
+# 必须靠商家面板把「外部端口」映射到「本机内网 IP:端口」，且补丁里填外部端口。
+PUB_IP=""
+if [ "$HAS_CURL" = "1" ]; then
+  PUB_IP=$(curl -4 -s --max-time 5 https://api.ipify.org 2>/dev/null || true)
+elif [ "$HAS_WGET" = "1" ]; then
+  PUB_IP=$(wget -4 -qO- --timeout=5 https://api.ipify.org 2>/dev/null || true)
+fi
+LOCAL_IPS=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+IS_NAT=0
+for _ip in $LOCAL_IPS; do
+  case "$_ip" in
+    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) IS_NAT=1 ;;
+  esac
+done
+if [ "$IS_NAT" = "1" ]; then
+  echo ""
+  warn "检测到本机使用内网地址（NAT 容器机）"
+  echo "     公网 IP: ${PUB_IP:-未知}   内网 IP: $LOCAL_IPS"
+  echo "     这类机器必须到商家面板配置端口映射："
+  echo "         外部端口  →  ${LOCAL_IPS}:${PORT}"
+  echo "     板子补丁里的 port 要填【外部端口】，不是 ${PORT}。"
+  echo "     面板用「自动分配」每次同步都可能换号，建议手动固定一个外部端口。"
+fi
+
 # 无 pkill 时的兜底：按命令行关键字结束进程
 kill_pattern() {
   if [ "$HAS_PKILL" = "1" ]; then
@@ -893,8 +919,15 @@ case "$INIT_SYS" in
     ;;
 esac
 echo ""
-echo -e "${CYAN}本机自检（确认密码哈希，和板子日志里的 pwd= 对比）：${NC}"
-echo "  printf '%s' '$PASSWORD' | openssl dgst -sha224"
+echo -e "${CYAN}本机自检（密码哈希，和板子 /log 里 trojan 行的 pwd= 对比）：${NC}"
+if [ "$HAS_OPENSSL" = "1" ]; then
+  PWD_HASH=$(printf '%s' "$PASSWORD" | openssl dgst -sha224 2>/dev/null | awk '{print $NF}')
+  echo "  密码:   $PASSWORD"
+  echo "  SHA224: $PWD_HASH"
+  echo "  板子日志应出现: pwd=${PWD_HASH:0:8}..."
+else
+  echo "  printf '%s' '$PASSWORD' | openssl dgst -sha224"
+fi
 echo ""
 if [ "$PORT" != "443" ]; then
   warn "当前监听端口是 $PORT。如果商家面板是「公网端口 → 容器端口」映射，"

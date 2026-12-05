@@ -8,12 +8,16 @@
 
 ---
 
-## 0. 先记住三个坑
+## 0. 先记住四个坑
 
 1. 配置字段是 **`run_type`**（下划线），不是 `run-type`。
 2. trojan-go 启动时会**拨号校验回落地址**，`127.0.0.1:80` 没人监听会直接
    `FATAL invalid redirect address`。所以必须先在 `127.0.0.1:8080` 起一个回落网页（第 6 步）。
 3. 容器 VPS 的**商家面板安全组**和系统内防火墙是两层，面板上没放行，里面开了也没用。
+4. **NAT 容器机**（本机只有 10.x 内网 IP）：监听端口 ≠ 外部端口，面板必须做端口映射；
+   板子补丁里的 `port` 要填**外部端口**，不是 `local_port`（详见第 9.1 节）。
+
+> 板子已经连不上、要按现象排查？直接看 [TROUBLESHOOT.md](TROUBLESHOOT.md)。
 
 ---
 
@@ -358,6 +362,34 @@ nft add rule inet filter input tcp dport 443 accept
 
 都没有就跳过，但**商家面板的安全组必须放行 443/TCP**（独立一层）。
 
+### 9.1 NAT 容器机：端口映射（重点）
+
+先确认是不是 NAT 机器：
+
+```bash
+ip -4 addr show scope global    # 只有 10.x / 172.16-31.x / 192.168.x
+curl -s ifconfig.me             # 公网 IP ≠ 上面的内网 IP
+```
+
+如果是，`local_port` 只是**容器内监听端口**，外面连不到，必须在商家面板加一条映射：
+
+```text
+外部端口（面板分配）  →  内网 10.x.x.x:local_port
+```
+
+对应关系举例（实测 shlii.io）：
+
+```text
+60655（外部，板子补丁填这个） → 10.10.2.80:8443（trojan-go 的 local_port）
+```
+
+要点：
+
+1. 面板改完映射要重新同步/重启容器，`ss -lntp` 确认 `local_port` 在听；
+2. 别用「自动分配端口」，每次同步都会变；手动固定一个；
+3. 板子补丁 `"port"` 填**外部端口**；`"server"` 填公网 IP；
+4. 想快速定位是哪一段断了，用 `tcpdump -ni any -c 60 host 你的公网IP`（见 TROUBLESHOOT.md 第 4 节）。
+
 ---
 
 ## 10. 系统调优（BBR + TCP 缓冲区）
@@ -437,7 +469,8 @@ echo | openssl s_client -connect 你的VPS_IP:443 -servername 你的域名 2>&1 
 | `FATAL invalid redirect address` | 回落 8080 没人监听 | 先做第 6 步，`curl 127.0.0.1:8080` 要返回 200 |
 | `unknown proxy type` | 配置缺 `run_type` | 用第 7 步的完整 JSON，字段是下划线 |
 | `address already in use` | 端口被 nginx 等占用 | `ss -tlnp \| grep 443` 找出来，换 12443 |
-| `cannot assign requested address` | 容器 NAT，没有独立公网 IP | 在商家面板做端口映射 |
+| `cannot assign requested address` | 容器 NAT，没有独立公网 IP | 在商家面板做端口映射（第 9.1 节），补丁填外部端口 |
+| `ss` 在听、外面连不上 | NAT 机器没做映射，或映射指向旧端口 | 面板加 `外部端口 → 内网IP:local_port` |
 | `permission denied` 证书 | 路径不对/权限不足 | `ls -la` 检查，证书 644、私钥 600 |
 | `ss: not found` | 没装 iproute2（Alpine 拆成 iproute2-ss） | `apk add iproute2 iproute2-ss`；Debian：`apt-get install -y iproute2` |
 | `default_qdisc: No such file` | 容器不暴露这个内核键 | **正常**，不影响 BBR，跳过 |
@@ -456,7 +489,8 @@ echo | openssl s_client -connect 你的VPS_IP:443 -servername 你的域名 2>&1 
   300ms 时约 17.5 KB/s，一丢包降到 7 KB/s，刚好吃不消。
 
 处理：服务端开 BBR（第 10 步）；`ping`/`tracert` 看是否绕路；300ms 以上让商家换 IP
-或换优化线路。完整的按阶段排错见同目录 `README.md` 的「排错手册」。
+或换优化线路。完整的按阶段排错见同目录 `README.md` 的「排错手册」；
+**TCP 能连但 TLS 永远握不上**（常见于 NAT 容器机单向丢包）的抓包判读见 `TROUBLESHOOT.md`。
 
 ---
 

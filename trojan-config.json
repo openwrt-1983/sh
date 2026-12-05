@@ -1,10 +1,9 @@
 [
   {
-    "name": "NL-GTHost-66.163.127.154",
-    "server": "66.163.127.154",
+    "name": "My-VPS",
+    "server": "你的公网IP或域名",
     "port": 443,
-    "password": "0ab6c98dae3b48e8b9c4a776b6c9c19a",
-    "sni": "www.indyourperfectremotetechjobfromthecomfortofhome.com",
-    "enabled": true
+    "password": "quick-deploy.sh 最后打印的密码",
+    "sni": "你的公网IP或域名（和 server 相同）"
   }
 ]
