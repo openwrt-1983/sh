@@ -737,11 +737,25 @@ function useSelected() {
     enabled:  true
   }));
 
+  // 至少给两个槽位，第二个留占位方便手填（阿龙要求）。
+  // 注意：完全空白的对象（server/password 为空）会被固件 parseOneNode 直接跳过，
+  // 列表里根本不会出现，所以占位必须写成能通过校验的值；用之前把 server/password 改掉。
+  while(arr.length < 2) {
+    arr.push({
+      name:     '备用节点（请填 server 和 password）',
+      server:   '0.0.0.0',
+      port:     443,
+      password: '请填密码',
+      sni:      '0.0.0.0',
+      enabled:  true
+    });
+  }
+
   const out = document.getElementById('output');
   out.value = JSON.stringify(arr, null, 2);
 
   document.getElementById('out-type-label').innerHTML =
-    `✓ 已打包 ${arr.length} 个节点 → <b>JSON 数组</b> → <code>/trojan-config.json</code>`;
+    `✓ 已打包 ${final.length} 个节点${arr.length > final.length ? ' + 1 个占位槽' : ''} → <b>JSON 数组</b> → <code>/trojan-config.json</code>`;
 
   if(final.length < picked.length) {
     document.getElementById('copy-msg').innerHTML =
