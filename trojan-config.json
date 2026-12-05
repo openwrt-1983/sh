@@ -1,9 +1,0 @@
-[
-  {
-    "name": "My-VPS",
-    "server": "你的公网IP或域名",
-    "port": 443,
-    "password": "quick-deploy.sh 最后打印的密码",
-    "sni": "你的公网IP或域名（和 server 相同）"
-  }
-]
